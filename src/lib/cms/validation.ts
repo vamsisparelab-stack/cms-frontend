@@ -1,6 +1,6 @@
 import bundled from "@/data/landing.json";
 import type { DraftContent, Issue, Path } from "./types";
-import { SECTION_KEYS } from "./types";
+import { SECTION_KEYS, vehicles } from "./types";
 export function setAt<T>(source: T, path: Path, value: unknown): T {
   const copy = structuredClone(source);
   let node: unknown = copy;
@@ -31,6 +31,9 @@ export function validate(content: DraftContent): Issue[] {
     add("", "The complete draft must be smaller than 512 KiB.");
   if (content.schemaVersion !== 1)
     add("schemaVersion", "Expected schema version 1.");
+  const model = content.landing.vehicleModel;
+  if (model !== undefined && !Object.hasOwn(vehicles, model))
+    add("landing.vehicleModel", "Choose a supported 3D vehicle.");
   const visible = content.landing.layout.sections;
   if (
     !visible.length ||

@@ -1,6 +1,8 @@
 "use client";
-import type { PreviewDesign } from "@/components/landing/LandingPage";
-import { DEFAULT_DESIGN } from "@/components/landing/LandingPage";
+import { Button } from "@mui/material";
+import { RotateCcw } from "lucide-react";
+import type { PreviewDesign } from "@/components/landing/design";
+import { DEFAULT_DESIGN } from "@/components/landing/design";
 export default function DesignPanel({
   value,
   onChange,
@@ -23,13 +25,32 @@ export default function DesignPanel({
   }
   return (
     <div className="design-panel">
-      <div className="notice warning">
-        <strong>Preview only</strong>
-        <p>
-          The current backend does not accept design settings. These changes are
-          local and cannot be saved or published. Content saves exclude these
-          controls.
-        </p>
+      <h3>Landing page theme</h3>
+      <p>Save the draft and publish to apply these colors to the live page.</p>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 8 }}>
+        {[
+          ["Violet", "#8b5cf6", "#c8a5ff", "#fbfaff"],
+          ["Ocean", "#1555bd", "#91caff", "#f3f8ff"],
+          ["Forest", "#096747", "#73e4af", "#f1fbf5"],
+          ["Rose", "#ae2051", "#ff99bd", "#fff5f8"],
+          ["Amber", "#92400e", "#ffcb72", "#fffaed"],
+          ["Teal", "#096567", "#64dcd8", "#effcfc"],
+          ["Slate", "#37465f", "#bfcee9", "#f4f6fa"],
+          ["Indigo", "#4338ca", "#a5b4fc", "#f5f5ff"],
+        ].map(([name, brand, darkBrand, sectionBackground]) => {
+          const selected = brand === value.brand && darkBrand === value.darkBrand &&
+            sectionBackground === value.sectionBackground;
+          return (
+            <Button key={name} aria-pressed={selected} variant="outlined"
+              onClick={() => onChange({ ...value, brand, darkBrand, sectionBackground })}
+              sx={{ textTransform: "none", color: brand, borderColor: selected ? brand : "#ddd",
+                bgcolor: sectionBackground, boxShadow: selected ? "inset 0 0 0 1px" : "none" }}>
+              <span aria-hidden style={{ width: 16, height: 16, marginRight: 6, borderRadius: "50%",
+                background: `linear-gradient(120deg, ${brand} 50%, ${darkBrand} 50%)` }} />
+              {name}
+            </Button>
+          );
+        })}
       </div>
       <h3>Palette</h3>
       {(["brand", "darkBrand", "sectionBackground"] as const).map((key) => (
@@ -61,7 +82,7 @@ export default function DesignPanel({
               title="Reset this property"
               onClick={() => patch(key, DEFAULT_DESIGN[key])}
             >
-              ↺
+              <RotateCcw size={15} aria-hidden />
             </button>
           </div>
           {key === "brand" && (
@@ -83,7 +104,7 @@ export default function DesignPanel({
           Dark button
         </button>
       </div>
-      <h3>Typography & spacing</h3>
+      <h3>Typography & spacing · Preview only</h3>
       <div className="field">
         <label htmlFor="design-font">Font family</label>
         <select
@@ -91,7 +112,7 @@ export default function DesignPanel({
           value={value.font}
           onChange={(e) => patch("font", e.target.value)}
         >
-          {["Arial", "Georgia", "Verdana", "system-ui"].map((f) => (
+          {["Inter", "Arial", "Georgia", "Verdana", "system-ui"].map((f) => (
             <option key={f}>{f}</option>
           ))}
         </select>
@@ -121,7 +142,7 @@ export default function DesignPanel({
               onClick={() => patch(key, DEFAULT_DESIGN[key])}
               title="Reset this property"
             >
-              ↺
+              <RotateCcw size={15} aria-hidden />
             </button>
           </div>
           <small>Default: {DEFAULT_DESIGN[key]} px</small>
@@ -129,11 +150,11 @@ export default function DesignPanel({
       ))}
       <button
         onClick={() => {
-          if (window.confirm("Reset all preview styling to site defaults?"))
+          if (window.confirm("Reset palette and preview styling to site defaults?"))
             onChange(DEFAULT_DESIGN);
         }}
       >
-        Reset all preview styling
+        Reset palette and preview styling
       </button>
     </div>
   );

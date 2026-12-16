@@ -16,3 +16,4 @@ export function useLanding() {
   if (!value) throw new Error("useLanding requires LandingProvider");
   return value;
 }
+export type { Landing };

@@ -1,6 +1,7 @@
 "use client";
+import { RotateCcw } from "lucide-react";
 import { label, SECTION_KEYS } from "@/lib/cms/types";
-import type { PreviewDesign } from "@/components/landing/LandingPage";
+import type { PreviewDesign } from "@/components/landing/design";
 import { useState } from "react";
 export type StyleValues = Record<string, string | number>;
 export type StyleOverrides = Record<
@@ -166,7 +167,7 @@ export default function StyleControls({
                   title={`Reset ${label(key)}`}
                   onClick={() => update(key, "")}
                 >
-                  ↺
+                  <RotateCcw size={15} aria-hidden />
                 </button>
               </div>
             </div>
@@ -204,7 +205,7 @@ export default function StyleControls({
                     title={`Reset ${title}`}
                     onClick={() => update(key, "")}
                   >
-                    ↺
+                    <RotateCcw size={15} aria-hidden />
                   </button>
                 </div>
               </div>
@@ -249,12 +250,12 @@ export function previewStyleSheet(overrides: StyleOverrides = {}) {
     section: "",
     heading: " h1, $ h2",
     description: " p",
-    button: " .primary, $ button",
+    button: " .button, $ button",
     link: " a",
     card: " article, $ .category-card",
-    price: " .price-row strong",
-    badge: " .pill",
-    image: " .product-photo img",
+    price: " .product-card__price strong",
+    badge: " .brand-badge, $ .type-badge",
+    image: " .product-card img",
   };
   const numeric = new Set(properties.map((p) => p[0] as string));
   const unitless = new Set(["fontWeight", "lineHeight"]);

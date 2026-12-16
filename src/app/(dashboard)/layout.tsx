@@ -1,5 +1,8 @@
+import CmsTheme from "@/components/admin/CmsTheme";
 import type { Metadata } from "next";
-import "./globals.css";
+import "@fontsource-variable/inter";
+import "../globals.css";
+import "./studio.css";
 export const metadata: Metadata = {
   title: "SpareLab Admin",
   description: "Private content editing dashboard.",
@@ -12,7 +15,9 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        <CmsTheme>{children}</CmsTheme>
+      </body>
     </html>
   );
 }

@@ -126,10 +126,10 @@ test("SEO, text and serialized byte limits are enforced", () => {
   assert(errors.some((i) => i.path === "landing.hero.description"));
   assert(errors.some((i) => i.path === ""));
 });
-test("login sends only credentials and no cookies", async () => {
+test("login uses the first-party cookie proxy", async () => {
   global.fetch = async (url, options) => {
-    assert.equal(url, "http://localhost:4000/api/v1/auth/login");
-    assert.equal(options.credentials, "omit");
+    assert.equal(url, "/api/v1/auth/login");
+    assert.equal(options.credentials, "same-origin");
     assert.equal(options.headers.Authorization, undefined);
     assert.deepEqual(JSON.parse(options.body), {
       email: "editor@example.com",
@@ -322,13 +322,13 @@ test("no publication surfaces 404 without replacing the private draft", async ()
     (e) => e instanceof ApiError && e.status === 404,
   );
 });
-test("deployed Render login uses HTTPS and normalizes email", async () => {
+test("deployed login uses the first-party proxy and normalizes email", async () => {
   process.env.NEXT_PUBLIC_CMS_URL = "https://cms-backend-89u2.onrender.com";
   try {
     global.fetch = async (url, options) => {
       assert.equal(
         url,
-        "https://cms-backend-89u2.onrender.com/api/v1/auth/login",
+        "/api/v1/auth/login",
       );
       assert.deepEqual(JSON.parse(options.body), {
         email: "editor@example.com",
@@ -358,4 +358,69 @@ test("malformed successful login responses cannot authorize the editor", async (
     cms.login("editor@example.com", "test"),
     (e) => e instanceof ApiError && /invalid login session/.test(e.message),
   );
+});
+
+test("parallel 401s share one refresh and retry once", async () => {
+  const { authorized } = load("session");
+  let rotations = 0;
+  global.fetch = async (url, options) => {
+    assert.equal(url, "/api/v1/auth/refresh");
+    assert.equal(options.credentials, "same-origin");
+    assert.equal(options.headers.Authorization, undefined);
+    rotations++;
+    return Response.json({ data: { accessToken: "new", expiresIn: 900, tokenType: "Bearer" } });
+  };
+  const run = () => authorized("old", (value) => assert.equal(value, "new"), async (value) => {
+    if (value === "old") throw new ApiError(401, "expired");
+    return value;
+  });
+  assert.deepEqual(await Promise.all([run(), run()]), ["new", "new"]);
+  assert.equal(rotations, 1);
+  await assert.rejects(authorized("old", () => {}, async () => {
+    throw new ApiError(401, "denied");
+  }), { status: 401 });
+  assert.equal(rotations, 2);
+});
+test("missing refresh route is identified as an authentication error", async () => {
+  respond({ error: { message: "Route not found" } }, 404);
+  await assert.rejects(cms.refresh(), (error) =>
+    error.status === 404 && error.authEndpoint && /authentication endpoint/.test(error.message)
+  );
+});
+
+test("vehicle selection accepts only installed preset names in the schema", () => {
+  const draft = content();
+  for (const id of ["default", "audi", "mercedes-benz", "mg"]) {
+    draft.landing.vehicleModel = id;
+    assert.deepEqual(validate(draft), []);
+  }
+  draft.landing.vehicleModel = "/models/unknown.glb";
+  assert.ok(validate(draft).some(issue => issue.path === "landing.vehicleModel"));
+});
+
+test("startup allows manual login without a session or refresh route", async () => {
+  const { restoreSession } = load("session");
+  for (const status of [401, 404]) {
+    respond({}, status);
+    assert.equal(await restoreSession(), null);
+  }
+  respond({}, 503);
+  await assert.rejects(restoreSession(), { status: 503 });
+  respond({}, 404);
+  await assert.rejects(cms.login("admin@example.com", "test"), { status: 404 });
+});
+
+test("expired access requires sign-in if refresh is unavailable, without replaying writes", async () => {
+  const { authorized } = load("session");
+  respond({}, 404);
+  let calls = 0;
+  const expired = new ApiError(401, "Expired");
+  await assert.rejects(
+    authorized("old", assert.fail, async () => {
+      calls++;
+      throw expired;
+    }),
+    (error) => error === expired,
+  );
+  assert.equal(calls, 1);
 });

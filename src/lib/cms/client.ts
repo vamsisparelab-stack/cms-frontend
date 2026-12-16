@@ -12,12 +12,14 @@ export class ApiError extends Error {
     message: string,
     public details: Issue[] = [],
     public requestId?: string,
+    public authEndpoint = false,
   ) {
     super(message);
     this.name = "ApiError";
   }
 }
 export function cmsOrigin() {
+  if (process.env.NODE_ENV === "development") return "http://localhost:4000";
   const value = process.env.NEXT_PUBLIC_CMS_URL?.trim();
   if (!value && process.env.NODE_ENV === "production")
     throw new ApiError(
@@ -51,6 +53,7 @@ async function request<T>(
     signal?: AbortSignal;
   } = {},
 ) {
+  const auth = path.startsWith("/auth/");
   const headers: Record<string, string> = {};
   if (options.token) headers.Authorization = `Bearer ${options.token}`;
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
@@ -58,12 +61,12 @@ async function request<T>(
   if (options.ifNoneMatch) headers["If-None-Match"] = options.ifNoneMatch;
   let response: Response;
   try {
-    response = await fetch(`${cmsOrigin()}/api/v1${path}`, {
+    response = await fetch(`${auth ? "" : cmsOrigin()}/api/v1${path}`, {
       method: options.method || "GET",
       headers,
       body:
         options.body === undefined ? undefined : JSON.stringify(options.body),
-      credentials: "omit",
+      credentials: auth ? "same-origin" : "omit",
       cache: "no-store",
       signal: options.signal
         ? AbortSignal.any([options.signal, AbortSignal.timeout(60000)])
@@ -87,6 +90,15 @@ async function request<T>(
     json = null;
   }
   if (!response.ok) {
+    if (auth && response.status === 404) {
+      throw new ApiError(
+        404,
+        "The CMS authentication endpoint is unavailable. Check the API version and frontend proxy.",
+        [],
+        json?.requestId,
+        true,
+      );
+    }
     const message =
       response.status === 429
         ? "Too many sign-in attempts. Wait 15 minutes before trying again."
@@ -105,7 +117,33 @@ async function request<T>(
     );
   return { data: json as T, etag: response.headers.get("ETag") };
 }
+async function authenticate(path: string, body?: unknown) {
+  const result = (
+    await request<{
+      data: { accessToken: string; expiresIn: number; tokenType: string };
+    }>(path, {
+      method: "POST",
+      body,
+    })
+  ).data.data;
+  if (
+    !result?.accessToken ||
+    result.tokenType !== "Bearer" ||
+    !Number.isFinite(result.expiresIn) ||
+    result.expiresIn <= 0
+  ) {
+    throw new ApiError(
+      0,
+      "The backend returned an invalid login session. Please try signing in again.",
+    );
+  }
+  return result;
+}
+
 export const cms = {
+  async vehicles(signal?: AbortSignal) {
+    return (await request<{ data: string[] }>("/public/vehicles", { signal })).data.data;
+  },
   async health(signal?: AbortSignal) {
     return (await request<Health>("/health", { signal })).data;
   },
@@ -126,38 +164,22 @@ export const cms = {
     return { snapshot: result.data, etag: result.etag };
   },
   async login(email: string, password: string) {
-    const result = (
-      await request<{
-        data: { accessToken: string; expiresIn: number; tokenType: string };
-      }>("/auth/login", {
-        method: "POST",
-        body: { email: email.trim().toLowerCase(), password },
-      })
-    ).data.data;
-    if (
-      !result?.accessToken ||
-      result.tokenType !== "Bearer" ||
-      !Number.isFinite(result.expiresIn) ||
-      result.expiresIn <= 0
-    ) {
-      throw new ApiError(
-        0,
-        "The backend returned an invalid login session. Please try signing in again.",
-      );
-    }
-    return result;
+    return authenticate("/auth/login", { email: email.trim().toLowerCase(), password });
+  },
+  async refresh() {
+    return authenticate("/auth/refresh");
   },
   async logout(token: string) {
     await request("/auth/logout", { token, method: "POST" });
   },
-  async home(token: string) {
-    return (await request<{ data: { id: string } }>("/content/home", { token }))
+  async home(token: string, signal?: AbortSignal) {
+    return (await request<{ data: { id: string } }>("/content/home", { token, signal }))
       .data.data.id;
   },
-  async draft(token: string, id: string) {
+  async draft(token: string, id: string, signal?: AbortSignal) {
     const result = await request<{ data: Draft }>(
       `/content/pages/${encodeURIComponent(id)}/draft`,
-      { token },
+      { token, signal },
     );
     if (!result.etag || !/^"draft-[1-9]\d*"$/.test(result.etag))
       throw new ApiError(
