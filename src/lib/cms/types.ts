@@ -1,5 +1,12 @@
 import bundled from "@/data/landing.json";
-export type Landing = typeof bundled;
+export const vehicles = {
+  default: "Original · Negotiator ’80",
+  audi: "Audi",
+  "mercedes-benz": "Mercedes-Benz",
+  mg: "MG",
+} as const;
+export type Vehicle = keyof typeof vehicles;
+export type Landing = typeof bundled & { vehicleModel?: Vehicle; palette?: { brand: string; darkBrand: string; sectionBackground: string } };
 export type Json =
   | string
   | number
@@ -70,6 +77,8 @@ export const PANEL_KEYS = [
   "seo",
 ] as const;
 export function label(key: string) {
+  if (key === "seo") return "SEO";
+  if (key === "oe-promise") return "OE promise";
   return key
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .replace(/[-_]/g, " ")

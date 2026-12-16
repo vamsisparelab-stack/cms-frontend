@@ -1,94 +1,43 @@
 "use client";
-import { useState } from "react";
+
+import { CmsThemeToggle } from "./CmsTheme";
+import { Button, CircularProgress, Paper, TextField } from "@mui/material";
+
 export default function LoginForm({
-  onLogin,
-  busy,
-  resuming,
+  onLogin, busy, resuming,
 }: {
   onLogin: (email: string, password: string) => Promise<void>;
   busy: boolean;
   resuming: boolean;
 }) {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   return (
-    <div className="login-layout">
-      <section className="login-story">
-        <span className="eyebrow">SPARELAB CONTENT STUDIO</span>
-        <h1>
-          Your editing dashboard.
-          <br />
-          <em>Ready when you are.</em>
-        </h1>
-        <p>
-          Choose a section, edit its content, review the preview, and publish
-          when ready.
-        </p>
-        <div className="login-art">
-          <div className="mini-browser">
-            <span>● ● ●</span>
-            <div className="mini-layout">
-              <i />
-              <i />
-              <i />
-            </div>
-            <p>Everything your vehicle needs.</p>
-          </div>
-          <div className="floating-badge">✓ Your live site stays protected</div>
+    <main className="sign-in">
+      <Paper component="form" elevation={0} aria-busy={busy}
+        sx={{ width: "100%", maxWidth: 410, p: { xs: 3, sm: 5 }, display: "grid",
+          gap: 3, borderRadius: 4, border: "1px solid var(--card-border, #e7e3f4)",
+          boxShadow: "0 18px 60px #35235b12" }}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (busy) return;
+          const form = event.currentTarget;
+          const data = new FormData(form);
+          form.querySelector<HTMLInputElement>("input[type=password]")!.value = "";
+          void onLogin(String(data.get("email")).trim(), String(data.get("password")));
+        }}>
+        <div className="sign-in-heading">
+          <h1>{resuming ? "Sign in to resume" : "Sign in"}</h1>
+          <CmsThemeToggle />
         </div>
-        <small>One dashboard. Your content, in control.</small>
-      </section>
-      <section className="login-card">
-        <span className="label-pill">ADMIN ACCESS</span>
-        <h2>{resuming ? "Welcome back" : "Welcome to your workspace"}</h2>
-        <p>
-          {resuming
-            ? "Sign in to recover the local edits kept in this tab."
-            : "Sign in with your designated administrator account."}
-        </p>
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            const secret = password;
-            setPassword("");
-            await onLogin(email, secret);
-          }}
-        >
-          <label htmlFor="email">Email address</label>
-          <input
-            id="email"
-            name="email"
-            type="email"
-            maxLength={254}
-            autoComplete="username"
-            placeholder="you@company.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-            disabled={busy}
-          />
-          <label htmlFor="password">Password</label>
-          <input
-            id="password"
-            name="password"
-            type="password"
-            maxLength={256}
-            autoComplete="current-password"
-            placeholder="Enter your password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-            disabled={busy}
-          />
-          <button className="primary" disabled={busy}>
-            {busy ? "Opening workspace…" : "Sign in to workspace"}{" "}
-            <span>→</span>
-          </button>
-        </form>
-        <div className="login-note">
-          ◈ Your session stays in this tab. Reloading requires sign-in.
-        </div>
-      </section>
-    </div>
+        <TextField label="Email" name="email" type="email" autoComplete="username"
+          required disabled={busy} color="secondary" slotProps={{ htmlInput: { maxLength: 254 } }} />
+        <TextField label="Password" name="password" type="password" autoComplete="current-password"
+          required disabled={busy} color="secondary" slotProps={{ htmlInput: { maxLength: 256 } }} />
+        <Button type="submit" variant="contained" disabled={busy} disableElevation
+          sx={{ py: 1.5, textTransform: "none", fontWeight: 600, borderRadius: 2,
+            bgcolor: "#6938ce", "&&:hover:not(:disabled)": { bgcolor: "#5426b1" } }}>
+          {busy ? <CircularProgress size={24} color="inherit" aria-label="Signing in" /> : "Sign in"}
+        </Button>
+      </Paper>
+    </main>
   );
 }

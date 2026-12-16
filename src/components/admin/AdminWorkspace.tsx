@@ -1,5 +1,8 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { toast } from "sonner";
+import { LoadingScreen, TopLoader } from "./TopLoader";
+import { authOperation, authorized, restoreSession } from "@/lib/cms/session";
 import { ApiError, cms, cmsOrigin } from "@/lib/cms/client";
 import {
   label,
@@ -11,82 +14,101 @@ import {
 } from "@/lib/cms/types";
 import { setAt, validate } from "@/lib/cms/validation";
 import bundled from "@/data/landing.json";
-import { DEFAULT_DESIGN } from "@/components/landing/LandingPage";
+import { DEFAULT_DESIGN } from "@/components/landing/design";
 import PreviewFrame from "./PreviewFrame";
+import VehiclePicker from "./VehiclePicker";
 import FieldGroup from "./FieldGroup";
+import { CmsThemeToggle } from "./CmsTheme";
 import LoginForm from "./LoginForm";
 import ConfirmationDialog from "./ConfirmationDialog";
 import DesignPanel from "./DesignPanel";
 import StyleControls from "./StyleControls";
-interface Message {
-  id: number;
-  kind: "success" | "error" | "info";
-  text: string;
+import {
+  LoaderCircle,
+  Layers,
+  PanelLeft,
+  Undo2,
+  Redo2,
+  Save,
+  ArrowUpRight,
+  LogOut,
+  PencilLine,
+  Columns2,
+  Eye,
+  GripVertical,
+  ChevronUp,
+  ChevronDown,
+  EyeOff,
+  Sun,
+  Moon,
+  RotateCw,
+  Globe,
+  Download,
+  History,
+  Menu,
+  Image as ImageIcon,
+  Network,
+  ShieldCheck,
+  Search,
+  Package,
+  BadgeCheck,
+  Workflow,
+  Activity,
+  LayoutGrid,
+  PanelBottom,
+  ArrowUpCircle,
+  Palette,
+  Car,
+  Settings2,
+  LayoutList,
+  FileText,
+  type LucideIcon,
+} from "lucide-react";
+
+const sectionIcons: Record<string, LucideIcon> = {
+  navigation: Menu,
+  hero: ImageIcon,
+  network: Network,
+  trust: ShieldCheck,
+  search: Search,
+  products: Package,
+  "oe-promise": BadgeCheck,
+  workflow: Workflow,
+  telemetry: Activity,
+  categories: LayoutGrid,
+  footer: PanelBottom,
+  backToTop: ArrowUpCircle,
+  design: Palette,
+  "vehicle-categories": Car,
+  site: Settings2,
+  seo: Globe,
+  layout: LayoutList,
+};
+function SectionIcon({ name }: { name: string }) {
+  const Icon = sectionIcons[name] ?? FileText;
+  return <Icon aria-hidden size={17} />;
 }
-function ToastNotice({
-  message,
-  onDismiss,
-}: {
-  message: Message;
-  onDismiss: (id: number) => void;
-}) {
-  const [paused, setPaused] = useState(false);
-  useEffect(() => {
-    // Errors remain until dismissed so recovery instructions stay available.
-    if (message.kind === "error" || paused) return;
-    const timer = setTimeout(
-      () => onDismiss(message.id),
-      message.kind === "success" ? 6000 : 8000,
-    );
-    return () => clearTimeout(timer);
-  }, [message.id, message.kind, onDismiss, paused]);
-  return (
-    <div
-      className={`admin-toast ${message.kind}`}
-      role={message.kind === "error" ? "alert" : "status"}
-      aria-atomic="true"
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
-      onFocusCapture={() => setPaused(true)}
-      onBlurCapture={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null))
-          setPaused(false);
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.stopPropagation();
-          onDismiss(message.id);
-        }
-      }}
-    >
-      <span className="toast-icon" aria-hidden="true">
-        {message.kind === "success"
-          ? "✓"
-          : message.kind === "error"
-            ? "!"
-            : "i"}
-      </span>
-      <div className="toast-content">
-        <strong>
-          {message.kind === "success"
-            ? "Success"
-            : message.kind === "error"
-              ? "Action needed"
-              : "Update"}
-        </strong>
-        <p>{message.text}</p>
-      </div>
-      <button
-        type="button"
-        className="toast-dismiss"
-        aria-label="Dismiss notification"
-        onClick={() => onDismiss(message.id)}
-      >
-        ×
-      </button>
-    </div>
-  );
+const views = { edit: PencilLine, split: Columns2, preview: Eye };
+type View = keyof typeof views;
+
+const loadingLabels = {
+  login: "Signing in and loading your draft…",
+  save: "Saving draft…",
+  publish: "Publishing homepage…",
+  reload: "Reloading saved draft…",
+  logout: "Signing out…",
+  publication: "Checking publication…",
+};
+
+function status(kind: "success" | "error" | "info", text: string) {
+  if (kind === "error") {
+    toast.error(text, { id: "workspace-error", duration: Infinity });
+    return;
+  }
+  if (kind === "success") toast.dismiss("workspace-error");
+  toast[kind](text, { id: text });
 }
+
 const SAMPLE_CONTENT: DraftContent = {
   schemaVersion: 1,
   seo: { ...bundled.site.metadata },
@@ -102,6 +124,7 @@ function sampleDraft(): Draft {
   };
 }
 export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
+  const [restoring, setRestoring] = useState(!demo);
   const [token, setToken] = useState("");
   const [draft, setDraft] = useState<Draft | null>(() =>
     demo ? sampleDraft() : null,
@@ -113,20 +136,15 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
   const [saved, setSaved] = useState(() =>
     demo ? JSON.stringify(SAMPLE_CONTENT) : "",
   );
-  const [pending, setPending] = useState("");
+  const [pending, setPending] = useState<keyof typeof loadingLabels | "">("");
   const [backendConnection, setBackendConnection] = useState("Checking API…");
-  const [messages, setMessages] = useState<Message[]>([]);
-  const nextMessageId = useRef(0);
-  const dismissMessage = useCallback((id: number) => {
-    setMessages((current) => current.filter((message) => message.id !== id));
-  }, []);
   const [panel, setPanel] = useState("hero");
   const [showRail, setShowRail] = useState(true);
-  const [showInspector, setShowInspector] = useState(true);
-  const [field, setField] = useState<Path>([]);
+  const [sectionsOpen, setSectionsOpen] = useState(false);
+
   const [history, setHistory] = useState<DraftContent[]>([]);
   const [future, setFuture] = useState<DraftContent[]>([]);
-  const [mode, setMode] = useState<"edit" | "preview">("edit");
+  const [mode, setMode] = useState<View>("edit");
   const [device, setDevice] = useState("desktop");
   const [width, setWidth] = useState(1440);
   const [height, setHeight] = useState(900);
@@ -138,12 +156,11 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
   >(null);
   const [publication, setPublication] = useState<number | null>(null);
   const [blocked, setBlocked] = useState(false);
-  const [mobilePanel, setMobilePanel] = useState("preview");
+
   const [dragging, setDragging] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [issuesFromApi, setIssuesFromApi] = useState<Issue[]>([]);
   const group = useRef({ key: "", time: 0 });
-  const expiry = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rail = useRef<HTMLElement>(null);
   const dirty = !!content && JSON.stringify(content) !== saved;
   const styleDirty = JSON.stringify(design) !== JSON.stringify(DEFAULT_DESIGN);
@@ -159,12 +176,6 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
     window.addEventListener("beforeunload", leave);
     return () => window.removeEventListener("beforeunload", leave);
   }, [dirty, styleDirty]);
-  useEffect(
-    () => () => {
-      if (expiry.current) clearTimeout(expiry.current);
-    },
-    [],
-  );
   useEffect(() => {
     if (demo) return;
     let active = true;
@@ -185,18 +196,11 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
       controller.abort();
     };
   }, [demo]);
-  function status(kind: Message["kind"], text: string) {
-    const id = ++nextMessageId.current;
-    setMessages((current) => [
-      ...current.filter((message) => message.text !== text).slice(-4),
-      { id, kind, text },
-    ]);
-  }
   function failure(error: unknown, action: string) {
     if (error instanceof ApiError) {
       setIssuesFromApi(error.details);
       if (error.status === 401) {
-        setToken("");
+        clearSession();
         status(
           "error",
           action === "login"
@@ -221,7 +225,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
         );
         return;
       }
-      if (error.status === 404) {
+      if (error.status === 404 && !error.authEndpoint) {
         status(
           "error",
           "The homepage or private draft is missing. Ask the backend operator to initialize it.",
@@ -240,12 +244,24 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
           : "The request failed. Your local edits are safe.",
       );
   }
-  async function login(email: string, password: string) {
-    if (busy) return;
-    setPending("login");
+  function clearSession() {
+    setToken("");
+  }
+
+  async function openSession(
+    credentials: { email: string; password: string } | null,
+    signal?: AbortSignal,
+  ) {
+    let action = "restore";
     try {
-      cmsOrigin();
-      const session = await cms.login(email, password);
+      action = credentials ? "login" : "restore";
+      const session = credentials
+        ? await authOperation(() =>
+            cms.login(credentials.email, credentials.password),
+          )
+        : await restoreSession();
+      if (!session || signal?.aborted) return;
+      action = "load";
       if (content && draft) {
         setToken(session.accessToken);
         status(
@@ -253,8 +269,9 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
           "Signed in again. Your local edits and original revision tag were retained.",
         );
       } else {
-        const id = await cms.home(session.accessToken);
-        const result = await cms.draft(session.accessToken, id);
+        const id = await cms.home(session.accessToken, signal);
+        const result = await cms.draft(session.accessToken, id, signal);
+        if (signal?.aborted) return;
         setDraft(result.draft);
         setContent(result.draft.content);
         setSaved(JSON.stringify(result.draft.content));
@@ -265,30 +282,50 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
             ? "hero"
             : result.draft.content.landing.layout.sections[0],
         );
-        status(
-          "success",
-          "Signed in successfully. Draft loaded. Changes stay private until you publish.",
-        );
+        if (credentials)
+          status(
+            "success",
+            "Signed in successfully. Draft loaded. Changes stay private until you publish.",
+          );
       }
-      if (expiry.current) clearTimeout(expiry.current);
-      expiry.current = setTimeout(() => {
-        setToken("");
-        status(
-          "error",
-          "Your one-hour session expired. Sign in to resume your local work.",
-        );
-      }, session.expiresIn * 1000);
     } catch (error) {
-      failure(error, "login");
+      if (signal?.aborted) return;
+      failure(error, action);
     } finally {
-      setPending("");
+      if (!signal?.aborted) {
+        setRestoring(false);
+        setPending("");
+      }
     }
   }
+  const restore = useEffectEvent((signal: AbortSignal) =>
+    openSession(null, signal),
+  );
+  useEffect(() => {
+    if (demo) return;
+    const controller = new AbortController();
+    queueMicrotask(() => {
+      if (controller.signal.aborted) return;
+      try {
+        sessionStorage.removeItem("cms.admin:" + cmsOrigin());
+      } catch {
+        // Storage may be disabled. Authentication uses an HttpOnly cookie.
+      }
+      void restore(controller.signal);
+    });
+    return () => controller.abort();
+  }, [demo]);
+
+  async function login(email: string, password: string) {
+    if (busy) return;
+    setPending("login");
+    await openSession({ email, password });
+  }
+
   function change(path: Path, value: unknown) {
     if (!content || busy) return;
     const key = path.join(".");
     // This function runs only from editor input and reorder event handlers.
-    // eslint-disable-next-line react-hooks/purity
     const now = Date.now();
     if (group.current.key !== key || now - group.current.time > 700) {
       setHistory((h) => [...h.slice(-79), content]);
@@ -342,7 +379,9 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
     }
     setPending("save");
     try {
-      const result = await cms.save(token, draft.id, content, etag);
+      const result = await authorized(token, setToken, (access) =>
+        cms.save(access, draft.id, content, etag),
+      );
       setDraft(result.draft);
       setEtag(result.etag);
       setContent(result.draft.content);
@@ -373,7 +412,9 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
     }
     setPending("publish");
     try {
-      const result = await cms.publish(token, draft.id, draft.revision);
+      const result = await authorized(token, setToken, (access) =>
+        cms.publish(access, draft.id, draft.revision),
+      );
       setPublication(result.version);
       status(
         "success",
@@ -410,7 +451,9 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
     }
     setPending("reload");
     try {
-      const result = await cms.draft(token, draft.id);
+      const result = await authorized(token, setToken, (access) =>
+        cms.draft(access, draft.id),
+      );
       setDraft(result.draft);
       setContent(result.draft.content);
       setSaved(JSON.stringify(result.draft.content));
@@ -435,9 +478,15 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
     setConfirm(null);
     setPending("logout");
     try {
-      await cms.logout(token);
-      if (expiry.current) clearTimeout(expiry.current);
-      setToken("");
+      await authOperation(async () => {
+        try {
+          await cms.logout(token);
+        } catch (error) {
+          if (!(error instanceof ApiError) || error.status !== 401) throw error;
+          await cms.logout("");
+        }
+      });
+      clearSession();
       setContent(null);
       setDraft(null);
       setSaved("");
@@ -447,6 +496,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
       setDesign(DEFAULT_DESIGN);
       setBlocked(false);
       setPublication(null);
+      toast.dismiss();
       status("info", "Signed out. Your session has been revoked.");
     } catch (error) {
       failure(error, "logout");
@@ -483,8 +533,20 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
   }
   function select(key: string, path?: Path) {
     setPanel(key);
-    setField(path ? ["landing", ...path] : []);
+    setSectionsOpen(false);
+    if (mode === "preview") setMode("edit");
+    if (path) focusField(["landing", ...path]);
     setInspectorTab("content");
+  }
+
+  function focusField(path: Path) {
+    requestAnimationFrame(() => {
+      const input = document.getElementById("field-" + path.join("-"));
+      for (let node = input?.parentElement; node; node = node.parentElement) {
+        if (node instanceof HTMLDetailsElement) node.open = true;
+      }
+      input?.focus();
+    });
   }
   function arrange(key: string, direction: number) {
     if (!content) return;
@@ -567,217 +629,151 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
     : null;
   return (
     <div className={`admin-root ${demo || token ? "is-authenticated" : ""}`}>
-      <header className="admin-header">
-        <span className="wordmark">
-          Spare<span>Lab</span>
-          <i>↗</i>
-        </span>
-        <span className="admin-divider" />
-        <span className="admin-label">Content studio</span>
-        <span className="header-spacer" />
-        <span className="view-site">
-          {demo ? "Frontend demo · no authentication" : backendConnection}
-        </span>
-        {!demo && token && (
-          <button disabled={busy} onClick={() => setConfirm("logout")}>
-            Sign out
-          </button>
-        )}
-      </header>
-      {!demo && !token ? (
-        <>
-          <LoginForm onLogin={login} busy={busy} resuming={!!content} />
-        </>
+      {pending && <TopLoader label={loadingLabels[pending]} />}
+      {restoring ? (
+        <LoadingScreen label="Checking your session…" />
+      ) : !demo && !token ? (
+        <LoginForm onLogin={login} busy={busy} resuming={!!content} />
       ) : content && draft ? (
         <>
-          <div className="workspace-heading">
-            <div>
-              <div className="breadcrumbs">
-                DASHBOARD <span>/</span> CONTENT EDITOR
-              </div>
-              <h1>
-                Homepage <span className="page-type">Page editor</span>
-              </h1>
-              <p>
-                Select content on the left, edit on the right, and review it in
-                the centre.
-              </p>
+          <header className={showRail ? "studio-bar" : "studio-bar rail-hidden"}>
+            <div className="studio-brand">
+              <Layers size={27} />
+              <strong>
+                Spare<span>Lab</span>
+              </strong>
             </div>
-            <div className="document-meta">
-              <span className={`save-indicator ${dirty ? "dirty" : ""}`}>
-                ●{" "}
+            <button
+              className="icon-action desktop-menu"
+              aria-label={showRail ? "Collapse sidebar" : "Expand sidebar"}
+              aria-controls="section-rail"
+              aria-expanded={showRail}
+              onClick={() => setShowRail(!showRail)}
+            >
+              <PanelLeft />
+            </button>
+            <button
+              className="icon-action mobile-menu"
+              aria-label="Toggle sections"
+              aria-expanded={sectionsOpen}
+              onClick={() => setSectionsOpen(!sectionsOpen)}
+            >
+              <Menu />
+            </button>
+            <div className="document-title">
+              <strong>Homepage</strong>
+              <span className={dirty ? "unsaved" : ""} role="status">
                 {pending === "save"
                   ? "Saving…"
                   : dirty
                     ? "Unsaved changes"
-                    : "Saved draft"}
+                    : "Draft saved"}
               </span>
-              <small>
-                Revision {draft.revision} ·{" "}
-                {demo ? "Local demo" : new Date(draft.savedAt).toLocaleString()}
-              </small>
-              {publication !== null && (
-                <small>
-                  {demo ? "Previewed revision" : "Published version"}{" "}
-                  {publication}
-                </small>
-              )}
             </div>
-          </div>
-          <div className="editor-toolbar">
-            <div className="button-row">
+            <nav className="view-switch" aria-label="Workspace view">
+              {(Object.keys(views) as View[]).map((view) => {
+                const Icon = views[view];
+                return (
+                  <button
+                    key={view}
+                    className={"view-" + view}
+                    aria-pressed={mode === view}
+                    onClick={() => {
+                      setMode(view);
+                      setSectionsOpen(false);
+                    }}
+                  >
+                    <Icon />
+                    {label(view)}
+                  </button>
+                );
+              })}
+            </nav>
+            <div className="history-actions">
+              <CmsThemeToggle />
               <button
-                className="list-view-toggle"
-                aria-pressed={showRail}
-                onClick={() => setShowRail(!showRail)}
-                title="Toggle content list"
-              >
-                ☷ List view
-              </button>
-              <button
+                className="icon-action"
                 disabled={busy || !history.length}
                 onClick={undo}
+                aria-label="Undo"
                 title="Undo"
               >
-                ↶ Undo
+                <Undo2 />
               </button>
               <button
+                className="icon-action"
                 disabled={busy || !future.length}
                 onClick={redo}
+                aria-label="Redo"
                 title="Redo"
               >
-                ↷ Redo
+                <Redo2 />
               </button>
-              <span className="toolbar-divider" />
-              <div className="segmented">
-                <button
-                  aria-pressed={mode === "edit"}
-                  onClick={() => setMode("edit")}
-                >
-                  Edit
-                </button>
-                <button
-                  aria-pressed={mode === "preview"}
-                  onClick={() => setMode("preview")}
-                >
-                  Preview
-                </button>
-              </div>
             </div>
-            <div className="device-controls">
-              <select
-                aria-label="Device preview"
-                value={device}
-                onChange={(e) => preset(e.target.value)}
-              >
-                <option value="mobile">Mobile · 390</option>
-                <option value="tablet">Tablet · 768</option>
-                <option value="desktop">Desktop · 1440</option>
-                <option value="custom">Custom</option>
-              </select>
-              <input
-                aria-label="Preview width"
-                type="number"
-                min={280}
-                max={2560}
-                value={width}
-                onChange={(e) => {
-                  setDevice("custom");
-                  setWidth(
-                    Math.min(
-                      2560,
-                      Math.max(280, Number(e.target.value) || 280),
-                    ),
-                  );
-                }}
-              />
-              <span>×</span>
-              <input
-                aria-label="Preview height"
-                type="number"
-                min={320}
-                max={1800}
-                value={height}
-                onChange={(e) =>
-                  setHeight(
-                    Math.min(
-                      1800,
-                      Math.max(320, Number(e.target.value) || 320),
-                    ),
-                  )
-                }
-              />
+            <button
+              className="save-action"
+              disabled={busy || !dirty || blocked || issues.length > 0}
+              onClick={save}
+            >
+              {pending === "save" ? (
+                <LoaderCircle aria-hidden className="busy-icon" />
+              ) : (
+                <Save />
+              )}
+              {pending === "save"
+                ? "Saving…"
+                : demo
+                  ? "Save locally"
+                  : "Save draft"}
+            </button>
+            <button
+              className="primary"
+              disabled={busy || dirty || blocked || issues.length > 0}
+              onClick={() => setConfirm("publish")}
+            >
+              {pending === "publish"
+                ? "Publishing…"
+                : demo
+                  ? "Publish preview"
+                  : "Publish"}
+              {pending === "publish" ? (
+                <LoaderCircle aria-hidden className="busy-icon" />
+              ) : (
+                <ArrowUpRight />
+              )}
+            </button>
+            {!demo && (
               <button
-                title="Rotate preview"
+                className="icon-action"
+                title="Sign out"
+                aria-label="Sign out"
+                disabled={busy}
                 onClick={() => {
-                  setWidth(height);
-                  setHeight(width);
-                  setDevice("custom");
+                  setSectionsOpen(false);
+                  setConfirm("logout");
                 }}
               >
-                ↻
+                {pending === "logout" ? (
+                  <LoaderCircle aria-hidden className="busy-icon" />
+                ) : (
+                  <LogOut />
+                )}
               </button>
-              <button
-                aria-label="Toggle preview theme"
-                aria-pressed={dark}
-                onClick={() => setDark(!dark)}
-              >
-                {dark ? "☾" : "☀"}
-              </button>
-            </div>
-            <div className="button-row">
-              <button
-                className="settings-toggle"
-                aria-pressed={showInspector}
-                onClick={() => setShowInspector(!showInspector)}
-                title="Toggle settings sidebar"
-              >
-                ⚙ Settings
-              </button>
-              <button
-                disabled={busy || !dirty || blocked || issues.length > 0}
-                onClick={save}
-              >
-                {pending === "save"
-                  ? "Saving…"
-                  : demo
-                    ? "Save locally"
-                    : "Save draft"}
-              </button>
-              <button
-                className="primary"
-                disabled={busy || dirty || blocked || issues.length > 0}
-                onClick={() => setConfirm("publish")}
-              >
-                {pending === "publish"
-                  ? "Publishing…"
-                  : demo
-                    ? "Publish preview"
-                    : "Publish"}{" "}
-                ↗
-              </button>
-            </div>
-          </div>
-          <div className="mobile-workspace-nav">
-            {["sections", "preview", "inspector"].map((k) => (
-              <button
-                key={k}
-                aria-pressed={mobilePanel === k}
-                onClick={() => setMobilePanel(k)}
-              >
-                {label(k)}
-              </button>
-            ))}
-          </div>
+            )}
+          </header>
           <div
-            className={`editor-grid show-${mobilePanel} ${!showRail ? "hide-rail" : ""} ${!showInspector ? "hide-inspector" : ""}`}
+            className={`studio-grid mode-${mode} ${showRail ? "" : "collapsed"} ${sectionsOpen ? "sections-open" : ""}`}
           >
-            <aside className="section-rail" ref={rail}>
-              <div className="panel-heading">
-                <h2>Page structure</h2>
-                <span>{content.landing.layout.sections.length} sections</span>
+            <aside
+              id="section-rail"
+              className="section-rail"
+              ref={rail}
+              aria-label="Homepage sections"
+            >
+              <div className="rail-title">
+                Page sections{" "}
+                <span>{content.landing.layout.sections.length}</span>
               </div>
-              <p className="panel-hint">Drag to arrange. Click to customise.</p>
               <div
                 className="section-list"
                 onKeyDown={(e) => {
@@ -823,13 +819,13 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
                         setDropTarget(null);
                       }}
                     >
-                      ⠿
+                      <GripVertical size={14} />
                     </span>
                     <button
                       className="section-name"
                       onClick={() => select(key)}
                     >
-                      {String(index + 1).padStart(2, "0")}{" "}
+                      <SectionIcon name={key} />
                       <strong>{label(key)}</strong>
                     </button>
                     <div className="section-row-actions">
@@ -838,7 +834,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
                         aria-label={`Move ${key} up`}
                         onClick={() => arrange(key, -1)}
                       >
-                        ↑
+                        <ChevronUp size={15} />
                       </button>
                       <button
                         disabled={
@@ -848,7 +844,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
                         aria-label={`Move ${key} down`}
                         onClick={() => arrange(key, 1)}
                       >
-                        ↓
+                        <ChevronDown size={15} />
                       </button>
                       <button
                         disabled={
@@ -857,7 +853,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
                         aria-label={`Hide ${key}`}
                         onClick={() => toggle(key)}
                       >
-                        ◉
+                        <EyeOff size={15} />
                       </button>
                     </div>
                   </div>
@@ -882,7 +878,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
                 ))}
               </details>
               <div className="rail-tools">
-                <p className="sidebar-group-label">APPEARANCE & SETTINGS</p>
+                <p className="rail-title">Page settings</p>
                 {["design", "vehicle-categories", "site", "seo", "layout"].map(
                   (k) => (
                     <button
@@ -890,16 +886,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
                       className={panel === k ? "selected" : ""}
                       onClick={() => select(k)}
                     >
-                      <span>
-                        {(
-                          {
-                            design: "◐",
-                            site: "◎",
-                            seo: "⌕",
-                            layout: "▤",
-                          } as Record<string, string>
-                        )[k] || "◈"}
-                      </span>
+                      <SectionIcon name={k} />
                       {label(k)}
                     </button>
                   ),
@@ -908,58 +895,62 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
               <div className="rail-bottom">
                 {!demo && (
                   <button disabled={busy} onClick={checkPublication}>
+                    {pending === "publication" ? (
+                      <LoaderCircle aria-hidden className="busy-icon" />
+                    ) : (
+                      <Globe />
+                    )}
                     {pending === "publication"
                       ? "Checking publication…"
-                      : "↗ Check live publication"}
+                      : "Check publication"}
                   </button>
                 )}
                 <button disabled={busy} onClick={download}>
-                  ↓ Download local copy
+                  <Download />
+                  Download draft
                 </button>
                 <button disabled={busy} onClick={() => setConfirm("reload")}>
-                  {demo ? "↻ Reset demo" : "↻ Reload saved draft"}
+                  {pending === "reload" ? (
+                    <LoaderCircle aria-hidden className="busy-icon" />
+                  ) : (
+                    <History />
+                  )}
+                  {demo ? "Reset demo" : "Reload saved draft"}
                 </button>
-                <small>
-                  {demo
-                    ? "Local sample content. No backend calls."
-                    : "Save privately. Publish deliberately."}
+                {draft.savedAt && (
+                  <small>Last updated <time dateTime={draft.savedAt}>
+                    {new Date(draft.savedAt).toLocaleString()}
+                  </time></small>
+                )}
+                <small
+                  title={
+                    demo
+                      ? "Local demo"
+                      : new Date(draft.savedAt).toLocaleString()
+                  }
+                >
+                  Revision {draft.revision} ·{" "}
+                  {publication !== null
+                    ? "Published v" + publication
+                    : demo
+                      ? "Demo"
+                      : backendConnection}
                 </small>
               </div>
             </aside>
-            <main className="canvas-panel">
-              <PreviewFrame
-                landing={content.landing}
-                width={width}
-                height={height}
-                edit={mode === "edit"}
-                selected={panel}
-                onSelect={select}
-                dark={dark}
-                design={design}
-              />
-              <p className="canvas-footnote">
-                {styleDirty
-                  ? "Preview styling is local and will not be saved or published."
-                  : "A private preview of your current draft."}{" "}
-                ·{" "}
-                {mode === "edit"
-                  ? "Click a section or field to edit."
-                  : "Interactive preview mode."}
-              </p>
-            </main>
-            <aside className="inspector">
-              <div className="panel-heading">
-                <div>
-                  <p className="eyebrow">INSPECTOR</p>
-                  <h2>{label(panel)}</h2>
+            <main className="inspector" aria-label="Section editor">
+              <div className="section-heading">
+                <div className="section-symbol">
+                  <SectionIcon name={panel} />
                 </div>
-                <span className="inspector-icon">⚙</span>
-              </div>
-              <div className="inspector-breadcrumb">
-                Page / {label(panel)}
-                {field.length > 1
-                  ? " / " + field.slice(2).map(String).map(label).join(" / ")
-                  : ""}
+                <div>
+                  <span>
+                    {SECTION_KEYS.some((key) => key === panel)
+                      ? "Page sections"
+                      : "Page settings"}
+                  </span>
+                  <h1>{label(panel)}</h1>
+                </div>
               </div>
               {panel !== "design" && (
                 <div className="inspector-tabs">
@@ -974,10 +965,20 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
                   ))}
                 </div>
               )}
-              <div className="inspector-body">
+              <div className="inspector-body" key={panel + inspectorTab}>
                 {panel === "design" || inspectorTab === "style" ? (
                   <>
-                    <DesignPanel value={design} onChange={setDesign} />
+                    <DesignPanel
+                      value={{ ...design, ...content.landing.palette }}
+                      onChange={({ brand, darkBrand, sectionBackground, ...styles }) => {
+                        const palette = { brand, darkBrand, sectionBackground };
+                        const current = content.landing.palette ?? DEFAULT_DESIGN;
+                        if (brand !== current.brand || darkBrand !== current.darkBrand ||
+                            sectionBackground !== current.sectionBackground)
+                          change(["landing", "palette"], palette);
+                        setDesign({ ...DEFAULT_DESIGN, ...styles });
+                      }}
+                    />
                     <StyleControls
                       key={panel}
                       design={design}
@@ -1016,10 +1017,13 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
                   />
                 ) : (
                   <>
-                    <p className="panel-hint">
-                      Changes appear in the preview immediately. Save draft when
-                      you’re ready.
-                    </p>
+                    {panel === "hero" && (
+                      <VehiclePicker
+                        value={content.landing.vehicleModel}
+                        disabled={busy}
+                        onChange={(id) => change(["landing", "vehicleModel"], id)}
+                      />
+                    )}
                     <FieldGroup
                       key={panel}
                       value={panelValue}
@@ -1033,7 +1037,6 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
                       }
                       issues={issues}
                       onChange={change}
-                      onFocus={setField}
                       disabled={busy}
                     />
                   </>
@@ -1051,15 +1054,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
                               ? "seo"
                               : segments[1] || "site",
                           );
-                          setTimeout(
-                            () =>
-                              document
-                                .getElementById(
-                                  "field-" + issue.path.replaceAll(".", "-"),
-                                )
-                                ?.focus(),
-                            50,
-                          );
+                          focusField(segments);
                         }}
                       >
                         {issue.path}: {issue.message}
@@ -1068,27 +1063,96 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
                   </div>
                 )}
               </div>
-              <button
-                className="return-preview"
-                onClick={() => setMobilePanel("preview")}
-              >
-                ← Return to preview
-              </button>
-            </aside>
+            </main>
+            {mode !== "edit" && (
+              <section className="canvas-panel" aria-label="Draft preview">
+                <div className="device-controls">
+                  <select
+                    aria-label="Device preview"
+                    value={device}
+                    onChange={(e) => preset(e.target.value)}
+                  >
+                    <option value="mobile">Mobile · 390</option>
+                    <option value="tablet">Tablet · 768</option>
+                    <option value="desktop">Desktop · 1440</option>
+                    <option value="custom">Custom</option>
+                  </select>
+                  <input
+                    aria-label="Preview width"
+                    type="number"
+                    min={280}
+                    max={2560}
+                    value={width}
+                    onChange={(e) => {
+                      setDevice("custom");
+                      setWidth(
+                        Math.min(
+                          2560,
+                          Math.max(280, Number(e.target.value) || 280),
+                        ),
+                      );
+                    }}
+                  />
+                  <span>×</span>
+                  <input
+                    aria-label="Preview height"
+                    type="number"
+                    min={320}
+                    max={1800}
+                    value={height}
+                    onChange={(e) =>
+                      setHeight(
+                        Math.min(
+                          1800,
+                          Math.max(320, Number(e.target.value) || 320),
+                        ),
+                      )
+                    }
+                  />
+                  <button
+                    title="Rotate preview"
+                    onClick={() => {
+                      setWidth(height);
+                      setHeight(width);
+                      setDevice("custom");
+                    }}
+                  >
+                    <RotateCw size={16} />
+                  </button>
+                  <button
+                    aria-label="Toggle preview theme"
+                    aria-pressed={dark}
+                    onClick={() => setDark(!dark)}
+                  >
+                    {dark ? <Sun size={16} /> : <Moon size={16} />}
+                  </button>
+                </div>
+                <div className="canvas-scroll">
+                  <PreviewFrame
+                    landing={content.landing}
+                    width={width}
+                    height={height}
+                    busy={busy}
+                    edit={mode === "split"}
+                    selected={panel}
+                    onSelect={select}
+                    onTheme={() => setDark((value) => !value)}
+                    dark={dark}
+                    design={design}
+                  />
+                </div>
+                {styleDirty && (
+                  <p className="canvas-footnote">
+                    Typography, spacing and section overrides are preview only.
+                  </p>
+                )}
+              </section>
+            )}
           </div>
         </>
       ) : (
-        <p>Loading your private homepage…</p>
+        <LoadingScreen label="Loading your private homepage…" />
       )}
-      <section className="toast-stack" aria-label="Notifications">
-        {messages.map((message) => (
-          <ToastNotice
-            key={message.id}
-            message={message}
-            onDismiss={dismissMessage}
-          />
-        ))}
-      </section>
       {confirm && (
         <ConfirmationDialog onClose={() => setConfirm(null)}>
           <section

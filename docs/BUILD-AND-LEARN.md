@@ -4,11 +4,11 @@
 
 ## What was built
 
-This is an admin-only content editor. Its structure follows the WordPress editor: persistent navigation/content list on the left, a private editing canvas in the middle, settings on the right, and a top toolbar for saving and publishing. There is no separate visitor landing page or catalogue manager.
+The admin dashboard opens a full-width form for the selected section. Use the toolbar to switch views, undo, redo, save a draft or publish.
 
 Open Desktop/cms-frontend in VS Code and run `npm run dev`. Open `/admin` on the port shown in the terminal. The `/` entry opens the same login/editor experience. Login and the dashboard are two views on the same route, avoiding a page reload that would discard the in-memory token and draft.
 
-The centre shows the selected content section in Edit mode. Preview mode renders the whole draft for review. The preview receives local React state; it does not fetch a public page or put credentials/drafts in a URL.
+Split renders the selected section next to the editor or below it on phones. Preview renders the full draft. The frame receives local React state through same-origin messages.
 
 ## What was created or changed
 
@@ -16,7 +16,7 @@ The centre shows the selected content section in Edit mode. Preview mode renders
 - Added `src/components/admin` for login, the dashboard shell, recursive field controls, preview frames, design inspection and publication confirmation.
 - Added `src/lib/cms` for API types, authenticated requests, validation and immutable field updates.
 - Added `src/data/landing.json` and copied existing SpareLab assets for internal previews. The reference project was not modified.
-- Replaced the starter styles with a WordPress-inspired admin shell and responsive editing controls. Replaced external font fetching with system fonts.
+- Built a responsive editing workspace with locally hosted fonts.
 - Added `.env.example`, preserved/configured `.env.local`, and ensured local environment settings remain ignored by Git. The example file can be committed.
 - Added contract tests and npm scripts for type checking and API-contract tests.
 - Preserved your earlier `src/app/lib/apis/client.ts`; the implemented client lives in `src/lib/cms/client.ts`.
@@ -41,7 +41,7 @@ No new npm runtime dependencies were installed. Tailwind remains installed from 
 | Environment variables | Configures the backend origin separately from source code |
 | npm scripts | Runs development, validation, tests and production builds |
 
-WordPress is the interface reference, not an installed dependency. There is no PHP server, WordPress plugin, new database, or Next.js API layer. Express and PostgreSQL remain your existing backend.
+Next.js serves the editor and proxies authentication requests. Express and PostgreSQL handle drafts and publication.
 
 ## Following an edit
 
@@ -53,10 +53,10 @@ Sign in
   → show dashboard
 
 Choose section on left
-  → right-side fields show that section
+  → the main form shows that section
   → edit one field
   → local draft updates
-  → centre preview rerenders
+  → Split updates the preview
 
 Save draft
   → validate local content
@@ -80,7 +80,7 @@ The complete `content` object is sent directly, not wrapped in `data`. Fields ou
 
 ## Security and sessions
 
-Tokens and private content are held in React memory only. They are not stored in localStorage, cookies, sessionStorage or URLs. The backend authorizes every protected request. Reloading requires sign-in again.
+Access tokens stay in memory. The browser sends a rotating HttpOnly cookie through the same-origin Next.js auth proxy on reload or when a protected request returns 401. Private drafts stay in memory.
 
 A 401 while editing hides the dashboard and requests sign-in, while preserving the local draft and original ETag in the same tab. Logout calls the backend to revoke the session and handles its empty 204 response. A failed or uncertain write keeps local work and requires checking/reloading state before repeating the request.
 
@@ -97,10 +97,10 @@ The internal renderer uses bundled assets and a static vehicle illustration. Pre
 ## Configuration and live acceptance checks
 
 1. The deployed backend is configured at `https://cms-backend-89u2.onrender.com`.
-2. Set `NEXT_PUBLIC_CMS_URL` in `.env.local` to the backend origin, without `/api/v1`, and restart Next.js. For production set it before building.
+2. Run the local CMS on port 4000 during development. For production set NEXT_PUBLIC_CMS_URL to the backend origin without /api/v1 before building.
 3. Set backend `SITE_ORIGIN` to the exact frontend origin. CORS must expose `ETag` and permit Authorization, Content-Type and If-Match. No cookies are used.
 4. Open `/admin` directly. It should show only login, with title SpareLab Admin. Invalid credentials should keep the form available.
-5. Sign in with the designated backend admin account. Select sections on the left and edit fields on the right. Verify the centre updates and switching sections retains edits.
+5. Sign in with the designated backend admin account. Select a section, edit its fields, then switch to Split. Verify the preview updates and switching sections retains edits.
 6. Check mobile/tablet/desktop previews, rotation, custom widths, and the desktop List view / Settings sidebar toggles. On a phone use Sections / Preview / Inspector.
 7. Change content. Publish should be disabled until Save succeeds. After saving, check the existing separate public site: its old publication must remain.
 8. Cancel publication, then confirm it. Verify the publication version and the change on the existing public site. Repeat Publish and confirm identical content reuses the version.

@@ -1,4 +1,5 @@
 "use client";
+import { ArrowUp, ArrowDown, Trash2, Plus } from "lucide-react";
 /* eslint-disable @next/next/no-img-element -- Validated CMS URL preview. */
 import { label, type Path, type Issue } from "@/lib/cms/types";
 import bundled from "@/data/landing.json";
@@ -9,7 +10,6 @@ interface Props {
   onChange: (path: Path, value: unknown) => void;
   sample?: unknown;
   issues: Issue[];
-  onFocus?: (path: Path) => void;
   disabled?: boolean;
 }
 export default function FieldGroup({
@@ -18,10 +18,9 @@ export default function FieldGroup({
   onChange,
   sample,
   issues,
-  onFocus,
   disabled = false,
 }: Props) {
-  const name = String(path.at(-1) || "Content");
+  const name = String(path.at(-1) ?? "Content");
   const id = "field-" + path.join("-");
   const issue = issues.find((i) => i.path === path.join("."));
   const opts = {
@@ -29,7 +28,6 @@ export default function FieldGroup({
     disabled,
     "aria-invalid": !!issue,
     "aria-describedby": issue ? id + "-error" : undefined,
-    onFocus: () => onFocus?.(path),
   };
   if (Array.isArray(value)) {
     const original = Array.isArray(sample) ? sample : [];
@@ -67,7 +65,7 @@ export default function FieldGroup({
                     onChange(path, next);
                   }}
                 >
-                  ↑
+                  <ArrowUp size={15} aria-hidden />
                 </button>
                 <button
                   type="button"
@@ -79,7 +77,7 @@ export default function FieldGroup({
                     onChange(path, next);
                   }}
                 >
-                  ↓
+                  <ArrowDown size={15} aria-hidden />
                 </button>
                 <button
                   type="button"
@@ -96,7 +94,7 @@ export default function FieldGroup({
                       );
                   }}
                 >
-                  Remove
+                  <Trash2 size={15} aria-hidden /> Remove
                 </button>
               </div>
               <FieldGroup
@@ -105,7 +103,6 @@ export default function FieldGroup({
                 onChange={onChange}
                 sample={original[0]}
                 issues={issues}
-                onFocus={onFocus}
                 disabled={disabled}
               />
             </details>
@@ -121,7 +118,8 @@ export default function FieldGroup({
             ])
           }
         >
-          + Add {label(name).replace(/s$/, "").toLowerCase()}
+          <Plus size={15} aria-hidden /> Add{" "}
+          {label(name).replace(/s$/, "").toLowerCase()}
         </button>
       </fieldset>
     );
@@ -129,18 +127,22 @@ export default function FieldGroup({
   if (value && typeof value === "object")
     return (
       <div className="object-fields">
-        {Object.entries(value).map(([key, child]) => (
-          <FieldGroup
-            key={key}
-            value={child}
-            path={[...path, key]}
-            onChange={onChange}
-            sample={(sample as Record<string, unknown> | undefined)?.[key]}
-            issues={issues}
-            onFocus={onFocus}
-            disabled={disabled}
-          />
-        ))}
+        {path.length > 2 && typeof path.at(-1) === "string" && (
+          <h3>{label(name)}</h3>
+        )}
+        {Object.keys({ ...(sample as object), ...value })
+          .filter((key) => Object.hasOwn(value, key))
+          .map((key) => (
+            <FieldGroup
+              key={key}
+              value={(value as Record<string, unknown>)[key]}
+              path={[...path, key]}
+              onChange={onChange}
+              sample={(sample as Record<string, unknown> | undefined)?.[key]}
+              issues={issues}
+              disabled={disabled}
+            />
+          ))}
       </div>
     );
   const key = String(path.at(-1));
@@ -167,8 +169,14 @@ export default function FieldGroup({
       ];
     if (!options.length && typeof sample === "string") options = [sample];
   }
+  const multiline =
+    typeof value === "string" &&
+    (["description", "text", "quote", "detail", "fitmentDetails"].includes(
+      key,
+    ) ||
+      (typeof sample === "string" && sample.length > 90));
   return (
-    <div className="field">
+    <div className={multiline || image || link ? "field wide" : "field"}>
       <label htmlFor={id}>{label(name)}</label>
       {typeof value === "boolean" ? (
         <input
@@ -199,11 +207,7 @@ export default function FieldGroup({
             <option key={x}>{x}</option>
           ))}
         </select>
-      ) : typeof value === "string" &&
-        (value.length > 90 ||
-          ["description", "text", "quote", "detail", "fitmentDetails"].includes(
-            key,
-          )) ? (
+      ) : multiline ? (
         <textarea
           {...opts}
           rows={3}
