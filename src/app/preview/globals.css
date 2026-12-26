@@ -182,6 +182,19 @@ button:focus-visible {
     border-color 0.35s ease,
     box-shadow 0.35s ease;
 }
+[data-navigation-style="bar"] {
+  padding-top: 0;
+}
+[data-navigation-style="bar"] .nav-shell {
+  width: 100%;
+  padding-inline: max(16px, (100% - 1248px) / 2);
+  border-width: 0 0 1px;
+  border-radius: 0;
+}
+[data-navigation-style="card"] .nav-shell {
+  border-radius: 14px;
+  border-bottom: 3px solid var(--green);
+}
 .wordmark {
   display: inline-flex;
   align-items: center;

@@ -48,9 +48,11 @@ function ProductCard({
           <span className="stock-dot" /> {inventory.stockLabel}
         </span>
         <picture className="block h-full">
-          <source srcSet={publicAssetPath(product.webpImage)} type="image/webp" />
+          {!product.image?.startsWith("data:image/webp;base64,") && product.webpImage && (
+            <source srcSet={publicAssetPath(product.webpImage)} type="image/webp" />
+          )}
           <img
-            src={publicAssetPath(product.image)}
+            src={product.image ? publicAssetPath(product.image) : undefined}
             alt={product.title}
             loading="lazy"
             decoding="async"
@@ -281,9 +283,9 @@ export default function ProductsSection() {
           ref={productGridRef}
           onScroll={updateActiveProduct}
         >
-          {products.map((product) => (
+          {products.map((product, index) => (
             <ProductCard
-              key={product.part}
+              key={product.part || `draft-${index}`}
               product={product}
               quantity={quantities[product.part] ?? 1}
               added={Boolean(addedProducts[product.part])}
@@ -317,7 +319,7 @@ export default function ProductsSection() {
         >
           {products.map((product, index) => (
             <button
-              key={product.part}
+              key={product.part || `draft-${index}`}
               type="button"
               className="h-[7px] w-[7px] cursor-pointer rounded-full bg-[#d8cddd] transition-[width,background-color] duration-200 ease-[ease] aria-[current=true]:w-5 aria-[current=true]:bg-(--green-dark) focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-(--green)"
               aria-label={inventory.slideLabel

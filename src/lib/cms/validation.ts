@@ -9,6 +9,9 @@ export function setAt<T>(source: T, path: Path, value: unknown): T {
   (node as Record<string | number, unknown>)[path[path.length - 1]] = value;
   return copy;
 }
+export function isUpload(value: string) {
+  return value.length <= 65536 && /^data:image\/webp;base64,UklGR[A-Za-z0-9+/]+={0,2}$/.test(value);
+}
 export function safeUrl(value: string, image = false) {
   if (!value || /[\s\\]/.test(value) || value.startsWith("//")) return false;
   if (value.startsWith("/") || (!image && value.startsWith("#"))) return true;
@@ -31,6 +34,12 @@ export function validate(content: DraftContent): Issue[] {
     add("", "The complete draft must be smaller than 512 KiB.");
   if (content.schemaVersion !== 1)
     add("schemaVersion", "Expected schema version 1.");
+  const height = content.landing.logoHeight;
+  if (height !== undefined && (!Number.isInteger(height) || height < 20 || height > 48))
+    add("landing.logoHeight", "Choose a logo height between 20 and 48 pixels.");
+  const style = content.landing.navigationStyle;
+  if (style !== undefined && !["pill", "bar", "card"].includes(style))
+    add("landing.navigationStyle", "Choose a navigation style.");
   const model = content.landing.vehicleModel;
   if (model !== undefined && !Object.hasOwn(vehicles, model))
     add("landing.vehicleModel", "Choose a supported 3D vehicle.");
@@ -45,12 +54,15 @@ export function validate(content: DraftContent): Issue[] {
     if (typeof value === "string") {
       if (/[<>\u0000]/.test(value))
         add(path, "Plain text cannot contain angle brackets or NUL.");
+      if (/\.(logoUrl|image)$/.test(path) && isUpload(value)) return;
       const max =
         path === "seo.title" ? 200 : path === "seo.description" ? 500 : 4000;
       if (value.length > max) add(path, `Maximum ${max} characters.`);
       const key = path.split(".").at(-1) || "";
       if (/href$/i.test(key) && !safeUrl(value))
         add(path, "Use an anchor, site path, HTTPS, mailto, or tel link.");
+      if (key === "logoUrl" && value && (!safeUrl(value, true) || !/^(?:https:\/\/|\/)/i.test(value)))
+        add(path, "Use a site path or HTTPS logo URL.");
       if (["image", "webpImage"].includes(key) && !safeUrl(value, true))
         add(path, "Use a local image path or HTTPS image URL.");
       if (key === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value))

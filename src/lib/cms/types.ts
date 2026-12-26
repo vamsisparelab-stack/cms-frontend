@@ -6,7 +6,10 @@ export const vehicles = {
   mg: "MG",
 } as const;
 export type Vehicle = keyof typeof vehicles;
-export type Landing = typeof bundled & { vehicleModel?: Vehicle; palette?: { brand: string; darkBrand: string; sectionBackground: string } };
+export type Landing = typeof bundled & { logoUrl?: string;
+  logoHeight?: number;
+  navigationStyle?: "pill" | "bar" | "card";
+  vehicleModel?: Vehicle; palette?: { brand: string; darkBrand: string; sectionBackground: string } };
 export type Json =
   | string
   | number

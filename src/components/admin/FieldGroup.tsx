@@ -1,9 +1,11 @@
 "use client";
+import { useRef } from "react";
 import { ArrowUp, ArrowDown, Trash2, Plus } from "lucide-react";
 /* eslint-disable @next/next/no-img-element -- Validated CMS URL preview. */
 import { label, type Path, type Issue } from "@/lib/cms/types";
 import bundled from "@/data/landing.json";
-import { safeUrl } from "@/lib/cms/validation";
+import ImagePicker from "./ImagePicker";
+import { isUpload, safeUrl } from "@/lib/cms/validation";
 interface Props {
   value: unknown;
   path: Path;
@@ -20,6 +22,7 @@ export default function FieldGroup({
   issues,
   disabled = false,
 }: Props) {
+  const addedRow = useRef<number | null>(null);
   const name = String(path.at(-1) ?? "Content");
   const id = "field-" + path.join("-");
   const issue = issues.find((i) => i.path === path.join("."));
@@ -30,6 +33,13 @@ export default function FieldGroup({
     "aria-describedby": issue ? id + "-error" : undefined,
   };
   if (Array.isArray(value)) {
+    const listPath = path.join(".");
+    const blankTemplate =
+      listPath === "landing.products.products"
+        ? bundled.products.products[0]
+        : listPath === "landing.navigation.links"
+          ? bundled.navigation.links[0]
+          : null;
     const original = Array.isArray(sample) ? sample : [];
     return (
       <fieldset className="array-fields" disabled={disabled}>
@@ -50,7 +60,17 @@ export default function FieldGroup({
               `Item ${i + 1}`,
           );
           return (
-            <details key={i} className="array-item">
+            <details
+              key={i}
+              className="array-item"
+              ref={(row) => {
+                if (row && addedRow.current === i) {
+                  addedRow.current = null;
+                  row.open = true;
+                  row.querySelector("input")?.focus();
+                }
+              }}
+            >
               <summary>
                 {i + 1}. {title}
               </summary>
@@ -111,12 +131,15 @@ export default function FieldGroup({
         <button
           type="button"
           disabled={disabled || value.length >= 100}
-          onClick={() =>
+          onClick={() => {
+            if (blankTemplate) addedRow.current = value.length;
             onChange(path, [
               ...value,
-              structuredClone(value[0] ?? original[0] ?? "New item"),
-            ])
-          }
+              blankTemplate
+                ? Object.fromEntries(Object.keys(blankTemplate).map((key) => [key, ""]))
+                : structuredClone(value[0] ?? original[0] ?? "New item"),
+            ]);
+          }}
         >
           <Plus size={15} aria-hidden /> Add{" "}
           {label(name).replace(/s$/, "").toLowerCase()}
@@ -146,7 +169,8 @@ export default function FieldGroup({
       </div>
     );
   const key = String(path.at(-1));
-  const image = ["image", "webpImage"].includes(key);
+  const image = ["image", "webpImage", "logoUrl"].includes(key);
+  const uploaded = image && typeof value === "string" && isUpload(value);
   const link = /href$/i.test(key);
   let options: string[] = [];
   if (["icon", "id"].includes(key)) {
@@ -177,7 +201,7 @@ export default function FieldGroup({
       (typeof sample === "string" && sample.length > 90));
   return (
     <div className={multiline || image || link ? "field wide" : "field"}>
-      <label htmlFor={id}>{label(name)}</label>
+      <label htmlFor={id}>{key === "logoUrl" ? "Logo URL" : label(name)}</label>
       {typeof value === "boolean" ? (
         <input
           {...opts}
@@ -220,7 +244,8 @@ export default function FieldGroup({
           {...opts}
           type={key === "email" ? "email" : "text"}
           maxLength={path.join(".") === "seo.title" ? 200 : 4000}
-          value={String(value ?? "")}
+          placeholder={uploaded ? "Replace uploaded image with a URL" : undefined}
+          value={uploaded ? "" : String(value ?? "")}
           onChange={(e) => onChange(path, e.target.value)}
         />
       )}
@@ -229,14 +254,28 @@ export default function FieldGroup({
           <option key={x} value={x} />
         ))}
       </datalist>
+      {(key === "logoUrl" || key === "image") && (
+        <ImagePicker
+          logo={key === "logoUrl"}
+          disabled={disabled}
+          onSelect={(url) => onChange(path, url)}
+        />
+      )}
+      {key === "logoUrl" && !!value && (
+        <button type="button" disabled={disabled} onClick={() => onChange(path, "")}>
+          Restore default logo
+        </button>
+      )}
       {(image || link) && (
         <small>
-          {image
-            ? "Local image path or HTTPS URL. Update both image sources."
+          {key === "logoUrl"
+            ? "Header and footer logo. Use a file, HTTPS URL or site path."
+            : image
+            ? "For URLs, update both sources. An uploaded photo overrides the WebP URL."
             : "Anchor, site path, HTTPS, mailto, or tel."}
         </small>
       )}
-      {image && typeof value === "string" && safeUrl(value, true) && (
+      {image && !issue && typeof value === "string" && (uploaded || safeUrl(value, true)) && (
         <img
           className="field-image"
           src={value}

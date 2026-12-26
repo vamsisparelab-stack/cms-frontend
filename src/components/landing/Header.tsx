@@ -7,13 +7,14 @@ import ThemeToggle from "@/components/landing/ThemeToggle";
 import { Wordmark } from "./Shared";
 
 export default function Header() {
-  const { navigation, layout } = useLanding();
+  const { navigation, layout, navigationStyle } = useLanding();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
 
   return (
     <header data-section="navigation"
       className="site-header"
+      data-navigation-style={navigationStyle ?? "pill"}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !menuOpen) return;
         setMenuOpen(false);
@@ -38,8 +39,8 @@ export default function Header() {
           className={`main-nav${menuOpen ? " main-nav--open" : ""}`}
           aria-label={navigation.label}
         >
-          {navigation.links.map(({ href, label }) => (
-            <a href={href} key={href} onClick={() => setMenuOpen(false)}>
+          {navigation.links.map(({ href, label }, index) => (
+            <a href={href || undefined} key={index} onClick={() => setMenuOpen(false)}>
               {label}
             </a>
           ))}
