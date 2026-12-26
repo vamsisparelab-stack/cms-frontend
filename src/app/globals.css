@@ -461,13 +461,6 @@ em {
 .color-input button svg {
   vertical-align: middle;
 }
-[data-sonner-toaster] {
-  font-family: "Inter Variable", sans-serif;
-}
-[data-sonner-toast] [data-title] {
-  overflow-wrap: anywhere;
-  line-height: 1.5;
-}
 @keyframes progress-slide {
   from {
     transform: translateX(-100%);

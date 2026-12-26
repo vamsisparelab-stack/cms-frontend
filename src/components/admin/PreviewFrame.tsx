@@ -2,7 +2,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import Skeleton from "@mui/material/Skeleton";
 import { TopLoader } from "./TopLoader";
-import { toast } from "sonner";
+import { notify } from "./notify";
 import type { PreviewDesign } from "@/components/landing/design";
 import { SECTION_KEYS, label, type Landing, type Path } from "@/lib/cms/types";
 export default function PreviewFrame({
@@ -36,10 +36,7 @@ export default function PreviewFrame({
     if (!loading) return;
     const timer = window.setTimeout(() => {
       setLoading(false);
-      toast.error(
-        "Preview is taking too long. Switch to Edit and reopen the preview to retry.",
-        { id: "preview-timeout" },
-      );
+      notify("error", "Preview timed out. Reopen to retry.");
     }, 30000);
     return () => clearTimeout(timer);
   }, [loading]);
@@ -88,7 +85,6 @@ export default function PreviewFrame({
       const message = event.data;
       if (message?.type === "sparelab:ready") {
         setLoading(false);
-        toast.dismiss("preview-timeout");
         send();
       }
       if (message?.type === "sparelab:theme") toggleTheme();

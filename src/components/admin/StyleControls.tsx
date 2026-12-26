@@ -26,12 +26,14 @@ export default function StyleControls({
   design,
   onChange,
   section,
+  initialImage = false,
 }: {
+  initialImage?: boolean;
   design: PreviewDesign;
   onChange: (v: PreviewDesign) => void;
   section: string;
 }) {
-  const [element, setElement] = useState("section");
+  const [element, setElement] = useState(initialImage ? "image" : "section");
   const [breakpoint, setBreakpoint] = useState<
     "base" | "mobile" | "tablet" | "desktop"
   >("base");

@@ -1,8 +1,28 @@
 "use client";
+import { useState } from "react";
 import { Button } from "@mui/material";
 import { RotateCcw } from "lucide-react";
 import type { PreviewDesign } from "@/components/landing/design";
 import { DEFAULT_DESIGN } from "@/components/landing/design";
+function HexInput({ id, value, apply }: { id: string; value: string; apply: (hex: string) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return <input id={id} value={draft ?? value} maxLength={7} pattern="#[0-9a-fA-F]{6}"
+    onChange={event => {
+      const next = event.target.value;
+      if (/^#[0-9a-fA-F]{6}$/.test(next)) {
+        setDraft(null);
+        apply(next);
+      } else setDraft(next);
+    }}
+    onBlur={() => setDraft(null)}
+    onKeyDown={event => {
+      if (event.key === "Escape" || event.key === "Enter") {
+        event.preventDefault();
+        event.currentTarget.blur();
+      }
+    }} />;
+}
+
 export default function DesignPanel({
   value,
   onChange,
@@ -69,15 +89,7 @@ export default function DesignPanel({
               value={value[key]}
               onChange={(e) => patch(key, e.target.value)}
             />
-            <input
-              id={"design-" + key}
-              value={value[key]}
-              pattern="#[0-9a-fA-F]{6}"
-              onChange={(e) => {
-                if (/^#[0-9a-fA-F]{6}$/.test(e.target.value))
-                  patch(key, e.target.value);
-              }}
-            />
+            <HexInput id={"design-" + key} value={value[key]} apply={hex => patch(key, hex)} />
             <button
               title="Reset this property"
               onClick={() => patch(key, DEFAULT_DESIGN[key])}

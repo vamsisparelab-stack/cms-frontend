@@ -388,6 +388,16 @@ test("missing refresh route is identified as an authentication error", async () 
   );
 });
 
+test("logo accepts site paths, HTTPS and clearing", () => {
+  const draft = content();
+  for (const url of ["/logo.png", "https://example.com/logo.svg", ""]) {
+    draft.landing.logoUrl = url;
+    assert.deepEqual(validate(draft), []);
+  }
+  draft.landing.logoUrl = "//example.com/logo";
+  assert(validate(draft).some(issue => issue.path === "landing.logoUrl"));
+});
+
 test("vehicle selection accepts only installed preset names in the schema", () => {
   const draft = content();
   for (const id of ["default", "audi", "mercedes-benz", "mg"]) {
@@ -423,4 +433,38 @@ test("expired access requires sign-in if refresh is unavailable, without replayi
     (error) => error === expired,
   );
   assert.equal(calls, 1);
+});
+
+const { searchDashboard } = load("search");
+test("dashboard search follows nested edits and hidden sections", () => {
+  const draft = content();
+  draft.landing.layout.sections = ["hero"];
+  draft.landing.products.products[1].title = "Aurora brake pads";
+  const search = query => searchDashboard(draft, query, false);
+  assert.equal(search(" PRODUCTS ")[0].context, "Hidden section");
+  assert.equal(search("aurora price")[0].id, "field-landing-products-products-1-price");
+  assert.equal(search("seo title")[0].id, "field-seo-title");
+  assert.equal(search("logo")[0].id, "field-landing-logoUrl");
+  assert.equal(search("navigation style")[0].id, "navigation-style");
+  assert.equal(search("hero font size")[0].id, "style-fontSize");
+  assert.equal(search("product image fit")[0].id, "style-fit");
+  assert.equal(search("preview width")[0].area, "preview");
+  assert.equal(search("logout")[0].area, "toolbar");
+  assert.deepEqual(searchDashboard(draft, "check publication", true), []);
+  assert.deepEqual(search("   "), []);
+  assert.deepEqual(search("xyzzy-no-match"), []);
+});
+
+test("uploaded logos and product images preserve WebP data and enforce logo bounds", () => {
+  const draft = content();
+  const photo = "data:image/webp;base64,UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoCAAIAAUAmJaACdLoB+AADsAD+8ut//NgVzXPv9//S4P0uD9Lg/9KQAAA=";
+  draft.landing.products.products[0].image = photo;
+  draft.landing.logoUrl = photo;
+  draft.landing.logoHeight = 48;
+  assert.deepEqual(validate(draft), []);
+  draft.landing.logoHeight = 49;
+  assert(validate(draft).length > 0);
+  draft.landing.logoHeight = 20;
+  draft.landing.logoUrl = "data:image/svg+xml;base64,AAAA";
+  assert(validate(draft).length > 0);
 });

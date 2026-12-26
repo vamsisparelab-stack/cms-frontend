@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { toast } from "sonner";
+import { notify } from "./notify";
 import { LoadingScreen, TopLoader } from "./TopLoader";
 import { authOperation, authorized, restoreSession } from "@/lib/cms/session";
 import { ApiError, cms, cmsOrigin } from "@/lib/cms/client";
@@ -17,8 +17,10 @@ import bundled from "@/data/landing.json";
 import { DEFAULT_DESIGN } from "@/components/landing/design";
 import PreviewFrame from "./PreviewFrame";
 import VehiclePicker from "./VehiclePicker";
+import DashboardSearch from "./DashboardSearch";
+import { settings, type SearchHit } from "@/lib/cms/search";
 import FieldGroup from "./FieldGroup";
-import { CmsThemeToggle } from "./CmsTheme";
+import { AdminColors, CmsThemeToggle } from "./CmsTheme";
 import LoginForm from "./LoginForm";
 import ConfirmationDialog from "./ConfirmationDialog";
 import DesignPanel from "./DesignPanel";
@@ -31,7 +33,7 @@ import {
   Redo2,
   Save,
   ArrowUpRight,
-  LogOut,
+  Power,
   PencilLine,
   Columns2,
   Eye,
@@ -100,15 +102,6 @@ const loadingLabels = {
   publication: "Checking publication…",
 };
 
-function status(kind: "success" | "error" | "info", text: string) {
-  if (kind === "error") {
-    toast.error(text, { id: "workspace-error", duration: Infinity });
-    return;
-  }
-  if (kind === "success") toast.dismiss("workspace-error");
-  toast[kind](text, { id: text });
-}
-
 const SAMPLE_CONTENT: DraftContent = {
   schemaVersion: 1,
   seo: { ...bundled.site.metadata },
@@ -150,6 +143,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
   const [height, setHeight] = useState(900);
   const [dark, setDark] = useState(false);
   const [design, setDesign] = useState(DEFAULT_DESIGN);
+  const [styleSearch, setStyleSearch] = useState({ image: false, revision: 0 });
   const [inspectorTab, setInspectorTab] = useState("content");
   const [confirm, setConfirm] = useState<
     "publish" | "reload" | "logout" | null
@@ -201,7 +195,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
       setIssuesFromApi(error.details);
       if (error.status === 401) {
         clearSession();
-        status(
+        notify(
           "error",
           action === "login"
             ? "Invalid email or password."
@@ -211,37 +205,28 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
       }
       if ([400, 412].includes(error.status)) {
         setBlocked(true);
-        status(
-          "error",
-          "The draft changed in another tab, or its revision tag is invalid. Your edits are safe. Download a copy before reloading the saved draft.",
-        );
+        notify("error", "Draft conflict. Download a copy before reloading.");
         return;
       }
       if (error.status === 0 && ["save", "publish"].includes(action)) {
         setBlocked(true);
-        status(
-          "error",
-          `${error.message} The result is uncertain. Download a copy and reload the saved state before repeating this action.`,
-        );
+        notify("error", "Result unknown. Download a copy, then reload.");
         return;
       }
       if (error.status === 404 && !error.authEndpoint) {
-        status(
-          "error",
-          "The homepage or private draft is missing. Ask the backend operator to initialize it.",
-        );
+        notify("error", "Homepage or draft missing.");
         return;
       }
-      status(
+      notify(
         "error",
-        `${error.status === 413 ? "The draft exceeds the allowed content size." : error.message}${error.details[0] ? ` ${error.details[0].path}: ${error.details[0].message}` : ""}${error.requestId ? ` Request: ${error.requestId}` : ""}`,
+        error.status === 413 ? "Draft too large." : error.details[0]?.message || error.message,
       );
     } else
-      status(
+      notify(
         "error",
         error instanceof Error
           ? error.message
-          : "The request failed. Your local edits are safe.",
+          : "Request failed. Edits kept.",
       );
   }
   function clearSession() {
@@ -264,10 +249,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
       action = "load";
       if (content && draft) {
         setToken(session.accessToken);
-        status(
-          "success",
-          "Signed in again. Your local edits and original revision tag were retained.",
-        );
+        notify("success", "Signed in. Edits kept.");
       } else {
         const id = await cms.home(session.accessToken, signal);
         const result = await cms.draft(session.accessToken, id, signal);
@@ -283,10 +265,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
             : result.draft.content.landing.layout.sections[0],
         );
         if (credentials)
-          status(
-            "success",
-            "Signed in successfully. Draft loaded. Changes stay private until you publish.",
-          );
+          notify("success", "Signed in. Draft loaded.");
       }
     } catch (error) {
       if (signal?.aborted) return;
@@ -354,10 +333,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
   async function save() {
     if (!content || !draft || busy || blocked) return;
     if (issues.length) {
-      status(
-        "error",
-        `Fix ${issues.length} validation issue(s) before saving.`,
-      );
+      notify("error", "Fix the highlighted fields.");
       return;
     }
     if (demo) {
@@ -371,10 +347,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
       setSaved(JSON.stringify(content));
       group.current = { key: "", time: 0 };
       setPublication(null);
-      status(
-        "success",
-        `Saved demo revision ${next.revision} in this tab only. Refresh resets the demo; no backend request was made.`,
-      );
+      notify("success", "Demo saved in this tab.");
       return;
     }
     setPending("save");
@@ -388,9 +361,9 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
       setSaved(JSON.stringify(result.draft.content));
       group.current = { key: "", time: 0 };
       setPublication(null);
-      status(
+      notify(
         "success",
-        `Draft revision ${result.draft.revision} saved. The public site is unchanged.${styleDirty ? " Preview styling was not saved." : ""}`,
+        styleDirty ? "Draft saved. Styles stay in preview." : "Draft saved.",
       );
     } catch (error) {
       failure(error, "save");
@@ -404,10 +377,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
     if (demo) {
       setPublication(draft.revision);
       setMode("preview");
-      status(
-        "success",
-        `Demo publication preview ready for revision ${draft.revision}. Nothing was published to a live website.`,
-      );
+      notify("success", "Demo preview ready.");
       return;
     }
     setPending("publish");
@@ -416,9 +386,9 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
         cms.publish(access, draft.id, draft.revision),
       );
       setPublication(result.version);
-      status(
+      notify(
         "success",
-        `Published version ${result.version}. Visitors see this content on their next reload.${styleDirty ? " Preview-only styling was not published." : ""}`,
+        styleDirty ? "Published. Styles stay in preview." : "Homepage published.",
       );
     } catch (error) {
       failure(error, "publish");
@@ -443,10 +413,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
       setPanel("hero");
       setMode("edit");
       group.current = { key: "", time: 0 };
-      status(
-        "info",
-        "Demo reset to sample content. No backend connection is required.",
-      );
+      notify("info", "Demo reset.");
       return;
     }
     setPending("reload");
@@ -464,10 +431,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
       setBlocked(false);
       setPublication(null);
       group.current = { key: "", time: 0 };
-      status(
-        "success",
-        "Loaded the current saved draft. Publication status is unknown until you publish or check the public page.",
-      );
+      notify("success", "Draft reloaded.");
     } catch (error) {
       failure(error, "reload");
     } finally {
@@ -496,8 +460,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
       setDesign(DEFAULT_DESIGN);
       setBlocked(false);
       setPublication(null);
-      toast.dismiss();
-      status("info", "Signed out. Your session has been revoked.");
+      notify("info", "Signed out.");
     } catch (error) {
       failure(error, "logout");
     } finally {
@@ -510,18 +473,15 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
     try {
       const { snapshot } = await cms.publicHome();
       setPublication(snapshot.data.version);
-      status(
+      notify(
         "info",
-        `Live publication version ${snapshot.data.version} · ${new Date(snapshot.meta.publishedAt).toLocaleString()}. Title: ${snapshot.data.seo.title}. Your private draft was not replaced.`,
+        `Live version ${snapshot.data.version}.`,
       );
     } catch (error) {
       if (error instanceof ApiError && error.status === 404)
-        status(
-          "info",
-          "No homepage has been published yet. Save your draft and confirm Publish when ready.",
-        );
+        notify("info", "No homepage published yet.");
       else
-        status(
+        notify(
           "error",
           error instanceof Error
             ? error.message
@@ -533,19 +493,46 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
   }
   function select(key: string, path?: Path) {
     setPanel(key);
+    setStyleSearch(prev => ({ ...prev, image: false }));
     setSectionsOpen(false);
     if (mode === "preview") setMode("edit");
     if (path) focusField(["landing", ...path]);
     setInspectorTab("content");
   }
 
+  function openResult({ panel, id, area }: SearchHit) {
+    if (panel) {
+      select(panel);
+      if (id?.startsWith("style-")) {
+        setInspectorTab("style");
+        setStyleSearch(prev => ({
+          image: id === "style-fit" || id === "style-position",
+          revision: prev.revision + 1,
+        }));
+      }
+    } else {
+      setSectionsOpen(area === "rail");
+      if (area === "preview") setMode("preview");
+    }
+    focusControl(area ? area + "-" + id : id ?? "panel-heading");
+  }
+
   function focusField(path: Path) {
+    focusControl("field-" + path.join("-"));
+  }
+
+  function focusControl(id: string) {
     requestAnimationFrame(() => {
-      const input = document.getElementById("field-" + path.join("-"));
+      const input = document.getElementById(id);
       for (let node = input?.parentElement; node; node = node.parentElement) {
         if (node instanceof HTMLDetailsElement) node.open = true;
       }
-      input?.focus();
+      input?.focus({ preventScroll: true });
+      if (input && input.matches(":disabled")) {
+        input.animate([{ outline: "3px solid #ad94ff" }, { outline: "3px solid transparent" }], 1600);
+      }
+      input?.scrollIntoView({ block: "center" });
+      if (id === "panel-heading") document.querySelector(".inspector-body")?.scrollTo(0, 0);
     });
   }
   function arrange(key: string, direction: number) {
@@ -559,22 +546,22 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
       list[index],
     ];
     change(["landing", "layout", "sections"], list);
-    status("info", `${label(key)} moved to position ${index + direction + 1}.`);
+    notify("info", `${label(key)} moved to position ${index + direction + 1}.`);
   }
   function toggle(key: string) {
     if (!content) return;
     const list = content.landing.layout.sections;
     if (list.includes(key) && list.length === 1) {
-      status("error", "Keep at least one visible section.");
+      notify("error", "Keep at least one visible section.");
       return;
     }
     change(
       ["landing", "layout", "sections"],
       list.includes(key) ? list.filter((k) => k !== key) : [...list, key],
     );
-    status(
+    notify(
       "info",
-      `${label(key)} ${list.includes(key) ? "hidden" : "restored"}. Review links that may point to a hidden section.`,
+      `${label(key)} ${list.includes(key) ? "hidden" : "restored"}.`,
     );
   }
   function drop(target: string) {
@@ -586,7 +573,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
     const list = content.landing.layout.sections.filter((k) => k !== dragging);
     list.splice(list.indexOf(target), 0, dragging);
     change(["landing", "layout", "sections"], list);
-    status(
+    notify(
       "info",
       `${label(dragging)} moved to position ${list.indexOf(dragging) + 1}.`,
     );
@@ -604,10 +591,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
     a.download = "sparelab-local-draft.json";
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    status(
-      "info",
-      "Downloaded a local draft copy. It contains private content; keep it with your project files.",
-    );
+    notify("info", "Private draft downloaded.");
   }
   function preset(value: string) {
     setDevice(value);
@@ -633,7 +617,10 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
       {restoring ? (
         <LoadingScreen label="Checking your session…" />
       ) : !demo && !token ? (
-        <LoginForm onLogin={login} busy={busy} resuming={!!content} />
+        <div className="login-page">
+          <LoginForm onLogin={login} busy={busy} resuming={!!content} />
+          <StudioFooter />
+        </div>
       ) : content && draft ? (
         <>
           <header className={showRail ? "studio-bar" : "studio-bar rail-hidden"}>
@@ -675,7 +662,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
                 const Icon = views[view];
                 return (
                   <button
-                    key={view}
+                    key={view} id={"toolbar-" + view}
                     className={"view-" + view}
                     aria-pressed={mode === view}
                     onClick={() => {
@@ -690,12 +677,13 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
               })}
             </nav>
             <div className="history-actions">
+              <AdminColors />
               <CmsThemeToggle />
               <button
                 className="icon-action"
                 disabled={busy || !history.length}
                 onClick={undo}
-                aria-label="Undo"
+                id="toolbar-undo" aria-label="Undo"
                 title="Undo"
               >
                 <Undo2 />
@@ -704,14 +692,14 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
                 className="icon-action"
                 disabled={busy || !future.length}
                 onClick={redo}
-                aria-label="Redo"
+                id="toolbar-redo" aria-label="Redo"
                 title="Redo"
               >
                 <Redo2 />
               </button>
             </div>
             <button
-              className="save-action"
+              id="toolbar-save" className="save-action"
               disabled={busy || !dirty || blocked || issues.length > 0}
               onClick={save}
             >
@@ -729,7 +717,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
             <button
               className="primary"
               disabled={busy || dirty || blocked || issues.length > 0}
-              onClick={() => setConfirm("publish")}
+              id="toolbar-publish" onClick={() => setConfirm("publish")}
             >
               {pending === "publish"
                 ? "Publishing…"
@@ -745,7 +733,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
             {!demo && (
               <button
                 className="icon-action"
-                title="Sign out"
+                id="toolbar-logout" title="Sign out"
                 aria-label="Sign out"
                 disabled={busy}
                 onClick={() => {
@@ -756,7 +744,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
                 {pending === "logout" ? (
                   <LoaderCircle aria-hidden className="busy-icon" />
                 ) : (
-                  <LogOut />
+                  <Power />
                 )}
               </button>
             )}
@@ -770,6 +758,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
               ref={rail}
               aria-label="Homepage sections"
             >
+              <DashboardSearch content={content} demo={demo} onSelect={openResult} />
               <div className="rail-title">
                 Page sections{" "}
                 <span>{content.landing.layout.sections.length}</span>
@@ -879,7 +868,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
               </details>
               <div className="rail-tools">
                 <p className="rail-title">Page settings</p>
-                {["design", "vehicle-categories", "site", "seo", "layout"].map(
+                {settings.map(
                   (k) => (
                     <button
                       key={k}
@@ -894,7 +883,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
               </div>
               <div className="rail-bottom">
                 {!demo && (
-                  <button disabled={busy} onClick={checkPublication}>
+                  <button disabled={busy} id="rail-publication" onClick={checkPublication}>
                     {pending === "publication" ? (
                       <LoaderCircle aria-hidden className="busy-icon" />
                     ) : (
@@ -905,11 +894,11 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
                       : "Check publication"}
                   </button>
                 )}
-                <button disabled={busy} onClick={download}>
+                <button disabled={busy} id="rail-download" onClick={download}>
                   <Download />
                   Download draft
                 </button>
-                <button disabled={busy} onClick={() => setConfirm("reload")}>
+                <button disabled={busy} id="rail-reload" onClick={() => setConfirm("reload")}>
                   {pending === "reload" ? (
                     <LoaderCircle aria-hidden className="busy-icon" />
                   ) : (
@@ -949,7 +938,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
                       ? "Page sections"
                       : "Page settings"}
                   </span>
-                  <h1>{label(panel)}</h1>
+                  <h1 id="panel-heading" tabIndex={-1}>{label(panel)}</h1>
                 </div>
               </div>
               {panel !== "design" && (
@@ -968,6 +957,23 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
               <div className="inspector-body" key={panel + inspectorTab}>
                 {panel === "design" || inspectorTab === "style" ? (
                   <>
+                    {(panel === "navigation" || panel === "design") && (
+                      <div className="field">
+                        <label htmlFor="navigation-style">Navigation style</label>
+                        <select
+                          id="navigation-style"
+                          disabled={busy}
+                          value={content.landing.navigationStyle ?? "pill"}
+                          onChange={(event) =>
+                            change(["landing", "navigationStyle"], event.target.value)
+                          }
+                        >
+                          <option value="pill">Floating pill</option>
+                          <option value="bar">Full-width bar</option>
+                          <option value="card">Rounded card</option>
+                        </select>
+                      </div>
+                    )}
                     <DesignPanel
                       value={{ ...design, ...content.landing.palette }}
                       onChange={({ brand, darkBrand, sectionBackground, ...styles }) => {
@@ -980,7 +986,8 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
                       }}
                     />
                     <StyleControls
-                      key={panel}
+                      key={panel + styleSearch.revision}
+                      initialImage={panel === "products" && styleSearch.image}
                       design={design}
                       onChange={setDesign}
                       section={panel}
@@ -1017,6 +1024,25 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
                   />
                 ) : (
                   <>
+                    {(panel === "site" || panel === "navigation") && (
+                      <div className="object-fields">
+                        <FieldGroup
+                          value={content.landing.logoUrl ?? ""}
+                          path={["landing", "logoUrl"]}
+                          issues={issues}
+                          onChange={change}
+                          disabled={busy}
+                        />
+                        {content.landing.logoUrl && (
+                          <div className="field wide">
+                            <label htmlFor="logo-height">Logo height ({content.landing.logoHeight ?? 40} px)</label>
+                            <input id="logo-height" type="range" min={20} max={48}
+                              disabled={busy} value={content.landing.logoHeight ?? 40}
+                              onChange={(event) => change(["landing", "logoHeight"], event.target.valueAsNumber)} />
+                          </div>
+                        )}
+                      </div>
+                    )}
                     {panel === "hero" && (
                       <VehiclePicker
                         value={content.landing.vehicleModel}
@@ -1068,7 +1094,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
               <section className="canvas-panel" aria-label="Draft preview">
                 <div className="device-controls">
                   <select
-                    aria-label="Device preview"
+                    id="preview-device" aria-label="Device preview"
                     value={device}
                     onChange={(e) => preset(e.target.value)}
                   >
@@ -1078,7 +1104,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
                     <option value="custom">Custom</option>
                   </select>
                   <input
-                    aria-label="Preview width"
+                    id="preview-width" aria-label="Preview width"
                     type="number"
                     min={280}
                     max={2560}
@@ -1095,7 +1121,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
                   />
                   <span>×</span>
                   <input
-                    aria-label="Preview height"
+                    id="preview-height" aria-label="Preview height"
                     type="number"
                     min={320}
                     max={1800}
@@ -1110,7 +1136,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
                     }
                   />
                   <button
-                    title="Rotate preview"
+                    id="preview-rotate" title="Rotate preview"
                     onClick={() => {
                       setWidth(height);
                       setHeight(width);
@@ -1120,7 +1146,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
                     <RotateCw size={16} />
                   </button>
                   <button
-                    aria-label="Toggle preview theme"
+                    id="preview-theme" aria-label="Toggle preview theme"
                     aria-pressed={dark}
                     onClick={() => setDark(!dark)}
                   >
@@ -1149,6 +1175,7 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
               </section>
             )}
           </div>
+          <StudioFooter />
         </>
       ) : (
         <LoadingScreen label="Loading your private homepage…" />
@@ -1219,5 +1246,14 @@ export default function AdminWorkspace({ demo = false }: { demo?: boolean }) {
         </ConfirmationDialog>
       )}
     </div>
+  );
+}
+
+function StudioFooter() {
+  return (
+    <footer className="studio-footer">
+      &copy; {new Date().getFullYear()} &middot; Designed and maintained by{" "}
+      <strong>Sparelab Technologies Pvt. Ltd. IT Team</strong>
+    </footer>
   );
 }
